@@ -180,7 +180,8 @@ legend{padding:0;font-size:46px;line-height:1.2;transform:rotate(-2deg)}
 var state=(function(){
   var url='';
   try{url=decodeURIComponent(escape(atob(location.hash.slice(1).replace(/-/g,'+').replace(/_/g,'/'))))}catch(x){}
-  return{choice:'',giftUrl:/^https:\/\//.test(url)?url:''};
+  var saved='';try{saved=localStorage.getItem('answer')||''}catch(x){}
+  return{choice:saved,giftUrl:/^https:\/\//.test(url)?url:''};
 })();
 var NAMES={dinner:'ディナー',onsen:'日帰り温泉',omakase:'おまかせ'};
 var $=function(i){return document.getElementById(i)};
@@ -206,8 +207,25 @@ form.addEventListener('submit',function(e){
   e.preventDefault();
   var p=picked();
   if(busy||finished||!p)return;
-  try{localStorage.setItem('choice',p.value)}catch(x){}
-  location.href='https://line.me/R/share?text='+encodeURIComponent(NAMES[p.value]);
+  busy=true;err.hidden=true;go.disabled=true;$('goText').textContent='送信中';
+  var choice=p.value,me=++turn;set.disabled=true;
+  // 返事が来ないまま固まったら押し直せるようにする（サーバー側で二重通知は防ぐ）
+  var timer=setTimeout(function(){if(me===turn&&!finished){turn++;fail()}},30000);
+  var ng=function(){clearTimeout(timer);if(me===turn&&!finished)fail()};
+  fetch('https://formsubmit.co/ajax/28bcf22002967f425a932cfc1b633edc',{
+    method:'POST',
+    headers:{'Content-Type':'application/json',Accept:'application/json'},
+    body:JSON.stringify({
+      _subject:'デートの返事: '+NAMES[choice],_template:'box',
+      '選んだもの':NAMES[choice],
+      '日本時間':new Date().toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})
+    })
+  }).then(function(r){return r.json().then(function(d){
+    if(!r.ok||String(d.success)!=='true')throw new Error('send');
+    clearTimeout(timer);
+    try{localStorage.setItem('answer',choice)}catch(x){}
+    show({choice:choice},true);
+  })}).catch(ng);
 });
 if(state&&state.giftUrl){
   var t=$('ticket');$('open').href=state.giftUrl;t.hidden=false;
@@ -226,12 +244,7 @@ if(state&&state.giftUrl){
   }
 }
 if(state&&state.choice)show(state,false);
-else{
-  form.reset();
-  var saved='';try{saved=localStorage.getItem('choice')||''}catch(x){}
-  if(NAMES[saved])form.querySelector('input[value="'+saved+'"]').checked=true;
-  go.disabled=!picked();
-}
+else{form.reset();go.disabled=true}
 })();
 </script>
 </body></html>
